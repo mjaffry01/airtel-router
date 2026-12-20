@@ -15,18 +15,23 @@ class Program
     static async Task Main(string[] args)
     {
         Console.Title = "Airtel Xstream - Router Console";
-        Console.WriteLine("AIRTEL XSTREAM | Local Network Console");
+        Console.WriteLine("AIRTEL XSTREAM | Local Network Console v1.1");
         Console.WriteLine("For networks you own or manage. No credentials are collected.");
         if (args.Contains("--self-test"))
         {
             if (Ip(Num(IPAddress.Parse("192.168.1.22"))).ToString() != "192.168.1.22") throw new Exception("IP conversion");
             if (Range(IPAddress.Parse("192.168.1.22"),24).Count != 254) throw new Exception("Range");
             if (Range(IPAddress.Parse("192.168.1.22"),16).Count != 254) throw new Exception("Limit");
+            if (NormalizeDeviceMac("02-aa-bb-cc-dd-ee") != "02:AA:BB:CC:DD:EE") throw new Exception("MAC normalization");
+            if (NormalizeDeviceMac("FF:FF:FF:FF:FF:FF") != null || NormalizeDeviceMac("00:00:00:00:00:00") != null || NormalizeDeviceMac("bad") != null) throw new Exception("Invalid MAC");
+            if (CanTarget("02:AA:BB:CC:DD:EE", "02-AA-BB-CC-DD-EE", null)) throw new Exception("Self protection");
+            if (CanTarget("02:AA:BB:CC:DD:EE", null, "02-AA-BB-CC-DD-EE")) throw new Exception("Gateway protection");
+            if (!CanTarget("02:AA:BB:CC:DD:EE", "02-AA-BB-CC-DD-FF", null)) throw new Exception("Valid target");
             Console.WriteLine("Self-test passed."); return;
         }
         while (true)
         {
-            Console.WriteLine("\n1. Network / router details\n2. Discover connected devices\n3. Show neighbor (ARP) cache\n4. Test router and internet\n5. Test a local device\n6. Export discovery to CSV\n7. Open Airtel router administration\n8. Adapter traffic counters\n9. Select network adapter\n0. Exit");
+            Console.WriteLine("\n1. Network / router details\n2. Discover connected devices\n3. Show neighbor (ARP) cache\n4. Test router and internet\n5. Test a local device\n6. Export discovery to CSV\n7. Open Airtel router administration\n8. Adapter traffic counters\n9. Select network adapter\n10. Device access control (guided block / unblock)\n0. Exit");
             Console.Write("Select: ");
             string? choice = Console.ReadLine();
             if (choice is null or "0") return;
@@ -45,6 +50,7 @@ class Program
                     case "6": Export(); break;
                     case "7": OpenRouter(lan); break;
                     case "8": Counters(lan); break;
+                    case "10": await DeviceAccess(lan); break;
                     default: Console.WriteLine("Choose a menu number."); break;
                 }
             }
@@ -181,5 +187,74 @@ class Program
     {
         var a=l.Nic.GetIPv4Statistics(); Console.WriteLine($"Adapter counters (this computer only):\nReceived: {a.BytesReceived:N0} bytes\nSent: {a.BytesSent:N0} bytes");
         Console.WriteLine("Router-wide/per-device bandwidth requires supported router telemetry; these are not router counters.");
+    }
+
+    // A guided operation only: all writes stay in the authorized router UI.
+    static string? NormalizeDeviceMac(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var hex = raw.Trim().Replace(":", "").Replace("-", "");
+        if (!Regex.IsMatch(hex, "^[0-9a-fA-F]{12}$")) return null;
+        var bytes = Convert.FromHexString(hex);
+        if ((bytes[0] & 1) != 0 || bytes.All(b => b == 0)) return null;
+        return string.Join(":", bytes.Select(b => b.ToString("X2")));
+    }
+
+    static bool CanTarget(string? target, string? self, string? gateway)
+    {
+        var mac = NormalizeDeviceMac(target);
+        return mac != null && mac != NormalizeDeviceMac(self) && mac != NormalizeDeviceMac(gateway);
+    }
+
+    static async Task DeviceAccess(Lan l)
+    {
+        Console.WriteLine("\nDEVICE ACCESS CONTROL | Guided router operation");
+        Console.WriteLine("1. Prepare block\n2. Prepare unblock\n0. Cancel");
+        Console.Write("Choose: ");
+        var action = Console.ReadLine();
+        if (action is not ("1" or "2")) return;
+        var isBlock = action == "1";
+        var ownMac = Mac(l.Nic.GetPhysicalAddress());
+        var arp = await Arp(l);
+        var gatewayMac = arp.GetValueOrDefault(l.Gateway.ToString(), "");
+        var candidates = devices.Where(d => IPAddress.TryParse(d.IP, out var ip) && IsLocal(l, ip) && !ip.Equals(l.Address) && !ip.Equals(l.Gateway) && CanTarget(d.MAC, ownMac, gatewayMac)).ToList();
+        Console.WriteLine("Select only a device you own or are authorized to manage. Verify its MAC in the live router Network Map: discovery may be stale.");
+        for (int i = 0; i < candidates.Count; i++)
+            Console.WriteLine($"{i + 1}. {candidates[i].Name} | {candidates[i].IP} | {NormalizeDeviceMac(candidates[i].MAC)}");
+        Console.Write("Number, M to enter a verified MAC manually, or Enter to cancel: ");
+        var selection = Console.ReadLine();
+        string? target;
+        if (string.Equals(selection, "m", StringComparison.OrdinalIgnoreCase))
+        {
+            Console.Write("MAC from the router's Network Map or existing deny rule: ");
+            target = NormalizeDeviceMac(Console.ReadLine());
+        }
+        else if (int.TryParse(selection, out var n) && n >= 1 && n <= candidates.Count)
+            target = NormalizeDeviceMac(candidates[n - 1].MAC);
+        else return;
+
+        if (!CanTarget(target, ownMac, gatewayMac))
+        {
+            Console.WriteLine("Invalid MAC, this computer, or the detected router. No operation prepared.");
+            return;
+        }
+        if (string.IsNullOrEmpty(gatewayMac)) Console.WriteLine("Gateway MAC could not be resolved. Check that the target is not the router or an essential network device.");
+        var operation = isBlock ? "BLOCK" : "UNBLOCK";
+        Console.WriteLine($"Requested action: {operation} {target}");
+        Console.WriteLine("This opens the router UI only. No network rule is created or removed by this console.");
+        Console.Write($"Type {operation} to open the guided workflow, or Enter to cancel: ");
+        if (!string.Equals(Console.ReadLine(), operation, StringComparison.Ordinal)) { Console.WriteLine("Cancelled."); return; }
+
+        Console.WriteLine("Airtel / Zyxel AOT5221ZY (firmware R_2.29): sign in to the router, then open Security > Filter. Security > Parental Control is another available menu. Exact rule types and availability depend on firmware.");
+        Console.WriteLine($"Target MAC: {target}");
+        if (isBlock)
+        {
+            Console.WriteLine("Only if the page offers a device-specific deny/block MAC rule: add this exact MAC to the deny list and review before applying.");
+            Console.WriteLine("Do not switch to an allow-only list, disable Wi-Fi, or change global firewall settings. Confirm the target appears in the live Network Map.");
+        }
+        else Console.WriteLine("Find the exact MAC in an existing deny/block rule and remove or disable only that rule. Do not disable the entire filter or firewall.");
+        Console.WriteLine("If no suitable control exists, stop. After applying manually, verify the rule and the device's access. Private/random MACs may change.");
+        OpenRouter(l);
+        Console.WriteLine("Return here after checking the router. No block/unblock success is assumed.");
     }
 }
