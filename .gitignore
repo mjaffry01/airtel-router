@@ -10,3 +10,4 @@ RouterDevices-*.csv
 *.pfx
 *.p12
 *.key
+family-profiles*.json
