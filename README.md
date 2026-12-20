@@ -2,7 +2,7 @@
 
 Windows, .NET 8, C#. Install the Microsoft .NET 8 SDK, then double-click **START.cmd** to open the Windows desktop dashboard. To use the original console, double-click **START-CONSOLE.cmd** or run `dotnet run --project RouterConsole.csproj`. The repository contains source code, not prebuilt executables.
 
-## Desktop dashboard (v1.3)
+## Desktop dashboard (v1.4)
 
 - Select an active IPv4 network adapter, run local discovery or view cached neighbors. Cancel a running discovery with Stop.
 - Review the device name, likely make/model/type, MAC vendor, IP address, MAC, response status, latency and identification confidence in the device table. Select a row for more detail.
@@ -10,6 +10,16 @@ Windows, .NET 8, C#. Install the Microsoft .NET 8 SDK, then double-click **START
 - Run gateway/internet/DNS diagnostics and inspect your computer's adapter counters.
 - Prepare block/unblock with the selected MAC, then manually verify and apply a supported deny rule in the authenticated router UI. The desktop dashboard makes no automatic router changes.
 - A dedicated router/website activity tab explains why live per-device website monitoring has not yet been verified.
+
+### Family safety
+
+1. Open **Family safety** and create a profile for each device, using a child nickname and device type. Select **Assign discovered device** to choose a MAC from the device list, then verify it on the router or device. Save the profile.
+2. Set a daily time-limit plan and optional overnight downtime. A zero-minute value means no limit has been planned. Follow the Family Link or Apple Screen Time button to configure the actual restrictions using your authorized parent account.
+3. List YouTube channels to block, one per line. Use the official channel-blocking guide with a supervised child's account. Use the watch-history guide and review history on the child's own signed-in device. The Android app-activity guide explains how to review time spent in individual apps using Family Link. The dashboard does not collect this history or app usage.
+4. Use Prepare block/unblock or Open router schedules to open the authenticated router administration page and manually configure only the intended device. Verify the target and resulting rule; Wi-Fi controls do not limit offline apps or mobile data.
+5. Save and record manual verification after you apply and test the rules. Editing a saved policy clears its verification flags. A confirmation is your own record, not a live enforcement or compliance check.
+
+Profiles are stored locally at `%LOCALAPPDATA%\AirtelRouterConsole\family-profiles.json` in plain JSON under your Windows account. Do not share the file. No passwords or viewing history are stored, and no family rules are uploaded to GitHub. Demo mode does not read or write this file. The dashboard is a planning and guided-administration tool, not an automated parental-control agent.
 
 Run manually: `dotnet run --project Desktop/RouterDesktop.csproj`. To view synthetic sample data without scanning: `dotnet run --project Desktop/RouterDesktop.csproj -- --demo` (clearly labeled demo). Device information is not proof of ownership or active browsing.
 
