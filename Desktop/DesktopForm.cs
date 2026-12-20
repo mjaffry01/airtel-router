@@ -9,7 +9,7 @@ static class DesktopLauncher
     [STAThread]
     static int Main(string[] args)
     {
-        if (args.Contains("--self-test")) { VendorRegistry.SelfTest(); return 0; }
+        if (args.Contains("--self-test")) { VendorRegistry.SelfTest(); FamilyProfileStore.SelfTest(); return 0; }
         ApplicationConfiguration.Initialize();
         Application.Run(new RouterDashboard(args.Contains("--demo")));
         return 0;
@@ -79,7 +79,9 @@ sealed class RouterDashboard : Form
         var deviceTab = new TabPage("Devices") {BackColor=White,Padding=new Padding(10)};
         var diagnosticTab = new TabPage("Diagnostics") {BackColor=White,Padding=new Padding(14)};
         var routerTab = new TabPage("Router & website activity") {BackColor=White,Padding=new Padding(14)};
-        tabs.TabPages.AddRange(new[] {deviceTab,diagnosticTab,routerTab}); root.Controls.Add(tabs,0,3);
+        var familyTab = new TabPage("Family safety") {BackColor=White,Padding=new Padding(10)};
+        familyTab.Controls.Add(new FamilySafetyPanel(demo, () => devices.ToList(), OpenUrl, OpenRouter, async (deny,mac) => await Access(deny,mac)));
+        tabs.TabPages.AddRange(new[] {deviceTab,familyTab,diagnosticTab,routerTab}); root.Controls.Add(tabs,0,3);
 
         var tablePanel = new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=1, RowCount=4 };
         tablePanel.RowStyles.Add(new RowStyle(SizeType.Absolute,52)); tablePanel.RowStyles.Add(new RowStyle(SizeType.Percent,100)); tablePanel.RowStyles.Add(new RowStyle(SizeType.Absolute,76)); tablePanel.RowStyles.Add(new RowStyle(SizeType.Absolute,58));
@@ -220,11 +222,11 @@ sealed class RouterDashboard : Form
     }
     void OpenUrl(string url)
     {try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}catch(Exception e){MessageBox.Show(this,e.Message,"Could not open browser");}}
-    async Task Access(bool isBlock)
+    async Task Access(bool isBlock,string? assignedMac=null)
     {
-        if(demo||Current is not Lan l||Busy)return;
-        var d=SelectedDevice(); var raw=d?.MAC??"";
-        if(!isBlock||string.IsNullOrWhiteSpace(raw))raw=Microsoft.VisualBasic.Interaction.InputBox("Enter the exact MAC verified in the live Network Map or existing deny rule.",isBlock?"Prepare block":"Prepare unblock",raw);
+        if(demo||Current is not Lan l||Busy){if(assignedMac!=null)MessageBox.Show(this,"Select an active adapter and finish discovery before preparing a router rule.");return;}
+        var d=assignedMac==null?SelectedDevice():devices.FirstOrDefault(x=>Program.NormalizeDeviceMac(x.MAC)==Program.NormalizeDeviceMac(assignedMac)); var raw=assignedMac??d?.MAC??"";
+        if(assignedMac==null&&(!isBlock||string.IsNullOrWhiteSpace(raw)))raw=Microsoft.VisualBasic.Interaction.InputBox("Enter the exact MAC verified in the live Network Map or existing deny rule.",isBlock?"Prepare block":"Prepare unblock",raw);
         var mac=Program.NormalizeDeviceMac(raw);
         var self=Program.Mac(l.Nic.GetPhysicalAddress());
         string? gatewayMac=null; try{gatewayMac=(await Program.Arp(l)).GetValueOrDefault(l.Gateway.ToString());}catch{}
