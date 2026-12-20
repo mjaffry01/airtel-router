@@ -63,7 +63,7 @@ class Program
         }
     }
 
-    static Lan? SelectLan()
+    internal static List<Lan> EnumerateLans()
     {
         var list = new List<Lan>();
         foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
@@ -75,6 +75,11 @@ class Program
             foreach(var u in p.UnicastAddresses.Where(u => u.Address.AddressFamily == AddressFamily.InterNetwork))
                 list.Add(new Lan(nic,u.Address,u.PrefixLength,gw,p.DnsAddresses.ToArray()));
         }
+        return list;
+    }
+    static Lan? SelectLan()
+    {
+        var list = EnumerateLans();
         if (list.Count == 0) { Console.WriteLine("No active IPv4 adapter with gateway found. Connect to your Airtel Wi-Fi or Ethernet."); return null; }
         if (list.Count == 1) { Console.WriteLine($"Using {list[0].Nic.Name}: {list[0].Address}"); return list[0]; }
         for(int i=0;i<list.Count;i++) Console.WriteLine($"{i+1}. {list[i].Nic.Name}: {list[i].Address}/{list[i].Prefix} Router {list[i].Gateway}");
@@ -99,13 +104,13 @@ class Program
         return result;
     }
     static bool IsLocal(Lan l,IPAddress a) => a.AddressFamily == AddressFamily.InterNetwork && (Num(a)&Mask(l.Prefix))==(Num(l.Address)&Mask(l.Prefix));
-    static string Mac(PhysicalAddress a) => string.Join("-",a.GetAddressBytes().Select(b=>b.ToString("X2")));
-    static async Task<(bool ok,long ms)> Probe(IPAddress ip)
+    internal static string Mac(PhysicalAddress a) => string.Join("-",a.GetAddressBytes().Select(b=>b.ToString("X2")));
+    internal static async Task<(bool ok,long ms)> Probe(IPAddress ip)
     {
         try { using var p=new Ping(); var r=await p.SendPingAsync(ip,650); return (r.Status==IPStatus.Success,r.RoundtripTime); }
         catch { return (false,0); }
     }
-    static async Task<Dictionary<string,string>> Arp(Lan l)
+    internal static async Task<Dictionary<string,string>> Arp(Lan l)
     {
         var result=new Dictionary<string,string>();
         if(!OperatingSystem.IsWindows()) return result;
@@ -127,14 +132,14 @@ class Program
     {
         try { return (await Dns.GetHostEntryAsync(ip).WaitAsync(TimeSpan.FromMilliseconds(800))).HostName; } catch { return ""; }
     }
-    static async Task<List<Device>> Discover(Lan l)
+    internal static async Task<List<Device>> Discover(Lan l, bool confirmed = false, CancellationToken cancellation = default)
     {
         var range=Range(l.Address,l.Prefix);
         Console.WriteLine($"Discovery: {range.Count} addresses on {l.Nic.Name}. {(l.Prefix<22?"Large network: limited to your own /24. ":"")} Only scan networks you manage.");
-        Console.Write("Start discovery? [y/N]: "); if(!string.Equals(Console.ReadLine(),"y",StringComparison.OrdinalIgnoreCase)) return devices;
+        if (!confirmed) { Console.Write("Start discovery? [y/N]: "); if(!string.Equals(Console.ReadLine(),"y",StringComparison.OrdinalIgnoreCase)) return devices; }
         var old=await Arp(l);
         var replies=new System.Collections.Concurrent.ConcurrentDictionary<string,long>();
-        await Parallel.ForEachAsync(range,new ParallelOptions{MaxDegreeOfParallelism=48},async(ip,ct)=>{
+        await Parallel.ForEachAsync(range,new ParallelOptions{MaxDegreeOfParallelism=48,CancellationToken=cancellation},async(ip,ct)=>{
             var reply=await Probe(ip);
             if(reply.ok) replies[ip.ToString()]=reply.ms;
         });
@@ -142,7 +147,7 @@ class Program
         var ips=new HashSet<string>(arp.Keys);
         ips.UnionWith(replies.Keys); ips.Add(l.Address.ToString()); ips.Add(l.Gateway.ToString());
         var found=new System.Collections.Concurrent.ConcurrentBag<Device>();
-        await Parallel.ForEachAsync(ips,new ParallelOptions{MaxDegreeOfParallelism=16},async(s,ct)=>{
+        await Parallel.ForEachAsync(ips,new ParallelOptions{MaxDegreeOfParallelism=16,CancellationToken=cancellation},async(s,ct)=>{
             var address=IPAddress.Parse(s);
             bool self=address.Equals(l.Address), router=address.Equals(l.Gateway), ping=replies.TryGetValue(s,out long ms);
             var status=self?"This computer":ping?"Ping replied":arp.ContainsKey(s)&&!old.ContainsKey(s)?"New ARP entry (not verified)":arp.ContainsKey(s)?"Cached (not verified)":"Unverified";
@@ -214,7 +219,7 @@ class Program
     }
 
     // A guided operation only: all writes stay in the authorized router UI.
-    static string? NormalizeDeviceMac(string? raw)
+    internal static string? NormalizeDeviceMac(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return null;
         var hex = raw.Trim().Replace(":", "").Replace("-", "");
@@ -224,7 +229,7 @@ class Program
         return string.Join(":", bytes.Select(b => b.ToString("X2")));
     }
 
-    static bool CanTarget(string? target, string? self, string? gateway)
+    internal static bool CanTarget(string? target, string? self, string? gateway)
     {
         var mac = NormalizeDeviceMac(target);
         return mac != null && mac != NormalizeDeviceMac(self) && mac != NormalizeDeviceMac(gateway);
