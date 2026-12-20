@@ -9,7 +9,7 @@ static class DesktopLauncher
     [STAThread]
     static int Main(string[] args)
     {
-        if (args.Contains("--self-test")) { VendorRegistry.SelfTest(); FamilyProfileStore.SelfTest(); return 0; }
+        if (args.Contains("--self-test")) { VendorRegistry.SelfTest(); FamilyProfileStore.SelfTest(); DeviceLabelStore.SelfTest(); return 0; }
         ApplicationConfiguration.Initialize();
         Application.Run(new RouterDashboard(args.Contains("--demo")));
         return 0;
@@ -21,22 +21,24 @@ sealed class RouterDashboard : Form
     static readonly Color Navy = Color.FromArgb(23,37,56), Teal = Color.FromArgb(0,113,108), Ink = Color.FromArgb(26,43,62), Muted = Color.FromArgb(88,105,121), Paper = Color.FromArgb(242,246,248), Border = Color.FromArgb(218,227,233), White = Color.White;
     readonly bool demo;
     VendorRegistry vendors = VendorRegistry.Load();
+    readonly DeviceLabelStore deviceLabels;
     List<Device> devices = new();
     readonly ComboBox adapters = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
     readonly DataGridView grid = new();
     readonly Label deviceCount = new(), gatewayValue = new(), localValue = new(), vendorCount = new();
     readonly Label status = new(), selection = new(), diagnostics = new();
-    readonly Button scan, cached, cancel, refresh, block, unblock, open, export, import, test, ieee;
+    readonly Button scan, cached, cancel, refresh, block, unblock, open, export, import, test, ieee, verifyIdentity;
     readonly TabControl tabs = new();
     readonly TextBox diagnosticsText = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill };
     CancellationTokenSource? operation;
     Lan? Current => (adapters.SelectedItem as AdapterItem)?.Lan;
     bool Busy => operation != null;
-    sealed record AdapterItem(Lan Lan) { public override string ToString() => $"{Lan.Nic.Name} � {Lan.Address}"; }
+    sealed record AdapterItem(Lan Lan) { public override string ToString() => $"{Lan.Nic.Name} - {Lan.Address}"; }
 
     public RouterDashboard(bool demoMode)
     {
         demo = demoMode;
+        deviceLabels = new DeviceLabelStore(demo);
         Text = "Airtel Router Console - Desktop";
         Font = new Font("Segoe UI",10F);
         BackColor = Paper; ForeColor = Ink;
@@ -49,6 +51,7 @@ sealed class RouterDashboard : Form
         refresh = ButtonOf("Refresh adapters", false, (_,_) => RefreshAdapters());
         block = ButtonOf("Prepare block", false, async (_,_) => await Access(true));
         unblock = ButtonOf("Prepare unblock", false, async (_,_) => await Access(false));
+        verifyIdentity = ButtonOf("Verify name & make", false, (_,_) => { if (SelectedDevice() is Device d) EditIdentity(this,d); });
         open = ButtonOf("Open router", true, (_,_) => OpenRouter());
         export = ButtonOf("Export CSV", false, (_,_) => Export());
         import = ButtonOf("Import IEEE CSV", false, (_,_) => Import());
@@ -64,7 +67,7 @@ sealed class RouterDashboard : Form
         var header = new TableLayoutPanel { Dock=DockStyle.Fill, BackColor=Navy, ColumnCount=2, RowCount=1, Margin=new Padding(0), Padding=new Padding(24,12,24,10) };
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,68)); header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,32));
         var title = new Label { Text="Airtel Router Console", Font=new Font("Segoe UI Semibold",23F), ForeColor=White, Dock=DockStyle.Fill, TextAlign=ContentAlignment.MiddleLeft };
-        var headerHint = new Label { Text=demo?"DEMO � SIMULATED DEVICES":"Desktop dashboard � local network", ForeColor=Color.FromArgb(194,212,223), Font=new Font("Segoe UI",11F), Dock=DockStyle.Fill, TextAlign=ContentAlignment.MiddleRight };
+        var headerHint = new Label { Text=demo?"DEMO - SIMULATED DEVICES":"Desktop dashboard - local network", ForeColor=Color.FromArgb(194,212,223), Font=new Font("Segoe UI",11F), Dock=DockStyle.Fill, TextAlign=ContentAlignment.MiddleRight };
         header.Controls.Add(title,0,0); header.Controls.Add(headerHint,1,0); root.Controls.Add(header,0,0);
 
         var cards = new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=4, RowCount=1, Padding=new Padding(18,10,18,6), Margin=new Padding(0) };
@@ -80,14 +83,14 @@ sealed class RouterDashboard : Form
         var diagnosticTab = new TabPage("Diagnostics") {BackColor=White,Padding=new Padding(14)};
         var routerTab = new TabPage("Router & website activity") {BackColor=White,Padding=new Padding(14)};
         var familyTab = new TabPage("Family safety") {BackColor=White,Padding=new Padding(10)};
-        familyTab.Controls.Add(new FamilySafetyPanel(demo, () => devices.ToList(), OpenUrl, OpenRouter, async (deny,mac) => await Access(deny,mac)));
+        familyTab.Controls.Add(new FamilySafetyPanel(demo, () => devices.ToList(), DescribeDevice, EditIdentity, OpenUrl, OpenRouter, async (deny,mac) => await Access(deny,mac)));
         tabs.TabPages.AddRange(new[] {deviceTab,familyTab,diagnosticTab,routerTab}); root.Controls.Add(tabs,0,3);
 
         var tablePanel = new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=1, RowCount=4 };
         tablePanel.RowStyles.Add(new RowStyle(SizeType.Absolute,52)); tablePanel.RowStyles.Add(new RowStyle(SizeType.Percent,100)); tablePanel.RowStyles.Add(new RowStyle(SizeType.Absolute,76)); tablePanel.RowStyles.Add(new RowStyle(SizeType.Absolute,58));
         deviceTab.Controls.Add(tablePanel);
-        var gridTop = Flow(0,0); gridTop.Controls.Add(export); gridTop.Controls.Add(import); gridTop.Controls.Add(ieee);
-        var inventoryHint = new Label {Text="Results may include stale neighbors. Make and model are estimates.",AutoSize=true,ForeColor=Muted,Margin=new Padding(12,13,0,0)}; gridTop.Controls.Add(inventoryHint); tablePanel.Controls.Add(gridTop,0,0);
+        var gridTop = Flow(0,0); gridTop.Controls.Add(verifyIdentity); gridTop.Controls.Add(export); gridTop.Controls.Add(import); gridTop.Controls.Add(ieee);
+        var inventoryHint = new Label {Text="Unverified make and model are estimates.",AutoSize=true,ForeColor=Muted,Margin=new Padding(12,13,0,0)}; gridTop.Controls.Add(inventoryHint); tablePanel.Controls.Add(gridTop,0,0);
         ConfigureGrid(); tablePanel.Controls.Add(grid,0,1);
         selection.Dock=DockStyle.Fill; selection.Padding=new Padding(12,7,10,0); selection.BackColor=Paper; selection.ForeColor=Ink; selection.Font=new Font("Segoe UI",10F); selection.TextAlign=ContentAlignment.MiddleLeft; tablePanel.Controls.Add(selection,0,2);
         var actions=Flow(0,8); actions.Controls.Add(block); actions.Controls.Add(unblock); actions.Controls.Add(open); actions.Controls.Add(new Label {Text="Router rules are applied and verified manually in your browser.",AutoSize=true,Margin=new Padding(10,13,0,0),ForeColor=Muted}); tablePanel.Controls.Add(actions,0,3);
@@ -101,7 +104,7 @@ sealed class RouterDashboard : Form
         rpanel.Controls.Add(Heading("Router administration"),0,0);
         rpanel.Controls.Add(Paragraph("Open the detected local gateway and sign in yourself. On Airtel/Zyxel AOT5221ZY, Security > Filter or Parental Control may provide a device-specific deny rule. No rule is applied by this application."),0,1);
         var routerbar=Flow(0,0); var open2=ButtonOf("Open router administration",true,(_,_)=>OpenRouter()); routerbar.Controls.Add(open2); rpanel.Controls.Add(routerbar,0,2);
-        rpanel.Controls.Add(Heading("Website activity � not available"),0,3);
+        rpanel.Controls.Add(Heading("Website activity - not available"),0,3);
         rpanel.Controls.Add(Paragraph("The router's System Monitor > Log and Traffic Status pages were observed, but per-device DNS/domain logging has not been verified. The application does not show which website a person is currently viewing. With device users' knowledge and permission, use supported router logs where available. DNS requests are not proof of viewing. HTTPS, encrypted DNS, and VPNs can hide page details or domains.\r\n\r\nNo packet interception, credential collection, or automatic router changes are performed."),0,4);
 
         status.Dock=DockStyle.Fill; status.Padding=new Padding(22,0,0,0); status.ForeColor=Muted; status.BackColor=Paper; status.TextAlign=ContentAlignment.MiddleLeft; root.Controls.Add(status,0,4);
@@ -153,7 +156,7 @@ sealed class RouterDashboard : Form
     void UpdateNetwork()
     {
         gatewayValue.Text=Current?.Gateway.ToString()??"-"; localValue.Text=Current?.Address.ToString()??"-";
-        diagnostics.Text=Current is Lan l?$"{l.Nic.Name} � {l.Address}/{l.Prefix} � Gateway {l.Gateway} � Link {l.Nic.Speed/1_000_000.0:N0} Mbps":"Select a network adapter.";
+        diagnostics.Text=Current is Lan l?$"{l.Nic.Name} - {l.Address}/{l.Prefix} - Gateway {l.Gateway} - Link {l.Nic.Speed/1_000_000.0:N0} Mbps":"Select a network adapter.";
         UpdateButtons();
     }
     void UpdateButtons()
@@ -163,23 +166,34 @@ sealed class RouterDashboard : Form
         scan.Enabled=cached.Enabled=open.Enabled=test.Enabled=available;
         refresh.Enabled=adapters.Enabled=!Busy&&!demo; cancel.Enabled=Busy;
         block.Enabled=available&&SelectedDevice()!=null; unblock.Enabled=available;
+        verifyIdentity.Enabled=!Busy&&SelectedDevice() is Device d&&Program.NormalizeDeviceMac(d.MAC)!=null;
         export.Enabled=devices.Count>0&&!Busy; import.Enabled=ieee.Enabled=!Busy;
     }
     Device? SelectedDevice()=>grid.SelectedRows.Count>0?grid.SelectedRows[0].Tag as Device:null;
+    DeviceDisplay DescribeDevice(Device d) => deviceLabels.Describe(d, vendors, Current?.Gateway.ToString()==d.IP || (demo&&d.IP=="192.0.2.1"));
+    void EditIdentity(IWin32Window owner, Device d)
+    {
+        if (DeviceLabelEditor.Edit(owner,d,DescribeDevice(d),deviceLabels)) { DrawDevices(); status.Text="Device identity updated locally; no router changes made."; }
+    }
     void UpdateSelection()
     {
         if(SelectedDevice() is Device d)
-        {var id=vendors.Identify(d.Name,d.MAC); selection.Text=$"{d.Name}  �  {d.IP}  �  {id.Make} {id.Model}\r\n{id.MacVendor}  |  {id.Confidence}";}
+        {var id=DescribeDevice(d); selection.Text=$"{id.Name}  |  {d.IP}  |  {id.Make} {id.Model}\r\n{id.MacVendor}  |  {id.Confidence}";}
         else selection.Text="Select a row to inspect a device or prepare an access-control action.";
         UpdateButtons();
     }
     void DrawDevices()
     {
+        string? selectedMac=Program.NormalizeDeviceMac(SelectedDevice()?.MAC);
         grid.Rows.Clear();
         foreach(var d in devices)
         {
-            var id=vendors.Identify(d.Name,d.MAC); int i=grid.Rows.Add(d.IP,d.Name.Length==0?"Unknown":d.Name,id.Make,id.Model,id.Type,id.MacVendor,d.MAC,d.Status,d.Latency,id.Confidence); grid.Rows[i].Tag=d;
+            var id=DescribeDevice(d); int i=grid.Rows.Add(d.IP,id.Name,id.Make,id.Model,id.Type,id.MacVendor,d.MAC,d.Status,d.Latency,id.Confidence); grid.Rows[i].Tag=d;
         }
+        if(selectedMac!=null)
+            foreach(DataGridViewRow row in grid.Rows)
+                if(row.Tag is Device d && Program.NormalizeDeviceMac(d.MAC)==selectedMac)
+                {grid.CurrentCell=row.Cells[0]; row.Selected=true; break;}
         deviceCount.Text=devices.Count.ToString(); vendorCount.Text=vendors.Count.ToString("N0"); UpdateSelection();
     }
     async Task Scan(bool neighborsOnly)
@@ -217,7 +231,7 @@ sealed class RouterDashboard : Form
     void OpenRouter()
     {
         if(demo||Current is not Lan l)return;
-        var choice=MessageBox.Show(this,$"Open router {l.Gateway} using HTTPS?\r\nYes: HTTPS � No: local HTTP (unencrypted) � Cancel: do not open.\r\nEnter credentials only in the authorized router page.","Open local router",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Information);
+        var choice=MessageBox.Show(this,$"Open router {l.Gateway} using HTTPS?\r\nYes: HTTPS - No: local HTTP (unencrypted) - Cancel: do not open.\r\nEnter credentials only in the authorized router page.","Open local router",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Information);
         if(choice!=DialogResult.Cancel) OpenUrl($"{(choice==DialogResult.Yes?"https":"http")}://{l.Gateway}/");
     }
     void OpenUrl(string url)
@@ -250,7 +264,7 @@ sealed class RouterDashboard : Form
     {
         using var dialog=new SaveFileDialog{Filter="CSV (*.csv)|*.csv",FileName=(demo?"DemoDevices":"RouterDevices")+"-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".csv"}; if(dialog.ShowDialog(this)!=DialogResult.OK)return;
         static string Q(string value){if(value.Length>0&&"=+-@\t\r".Contains(value[0]))value="'"+value;return "\""+value.Replace("\"","\"\"")+"\"";}
-        try{File.WriteAllLines(dialog.FileName,new[]{"IP,MAC,Hostname,Status,Latency,Make,Model,DeviceType,MACVendor,IdentificationConfidence"}.Concat(devices.Select(d=>{var id=vendors.Identify(d.Name,d.MAC);return string.Join(",",new[]{d.IP,d.MAC,d.Name,d.Status,d.Latency,id.Make,id.Model,id.Type,id.MacVendor,id.Confidence}.Select(Q));})),new UTF8Encoding(true));status.Text="CSV saved locally. Do not publish device details.";}catch(Exception e){MessageBox.Show(this,e.Message,"Export failed");}
+        try{File.WriteAllLines(dialog.FileName,new[]{"IP,MAC,Hostname,DeviceName,Status,Latency,Make,Model,DeviceType,MACVendor,IdentificationConfidence"}.Concat(devices.Select(d=>{var id=DescribeDevice(d);return string.Join(",",new[]{d.IP,d.MAC,d.Name,id.Name,d.Status,d.Latency,id.Make,id.Model,id.Type,id.MacVendor,id.Confidence}.Select(Q));})),new UTF8Encoding(true));status.Text="CSV saved locally. Do not publish device details.";}catch(Exception e){MessageBox.Show(this,e.Message,"Export failed");}
     }
     void ShowDemo()
     {

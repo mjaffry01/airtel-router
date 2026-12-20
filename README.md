@@ -2,10 +2,11 @@
 
 Windows, .NET 8, C#. Install the Microsoft .NET 8 SDK, then double-click **START.cmd** to open the Windows desktop dashboard. To use the original console, double-click **START-CONSOLE.cmd** or run `dotnet run --project RouterConsole.csproj`. The repository contains source code, not prebuilt executables.
 
-## Desktop dashboard (v1.4)
+## Desktop dashboard (v1.5)
 
 - Select an active IPv4 network adapter, run local discovery or view cached neighbors. Cancel a running discovery with Stop.
 - Review the device name, likely make/model/type, MAC vendor, IP address, MAC, response status, latency and identification confidence in the device table. Select a row for more detail.
+- Select **Verify name & make** in the Devices tab or family device chooser to record a physically checked device identity. Enter a device name, manufacturer, and optional model/type. The chooser now displays these details, the IP, MAC vendor and confidence in separate columns.
 - Export the list to CSV, or download the public IEEE CSV files in your browser and import them into the local registry.
 - Run gateway/internet/DNS diagnostics and inspect your computer's adapter counters.
 - Prepare block/unblock with the selected MAC, then manually verify and apply a supported deny rule in the authenticated router UI. The desktop dashboard makes no automatic router changes.
@@ -42,9 +43,11 @@ Use menu 2 and confirm the scan. Menu 6 saves a CSV in the working folder. Do no
 Menu 7 opens the detected router gateway. Sign in using your authorized
 credentials yourself; the program does not collect, save or guess passwords.
 
-## Device identification (v1.2)
+## Device identification
 
-Discovery, the neighbor cache, the access control chooser and CSV exports show the estimated device make, model, type, MAC assignment vendor and identification confidence. Hostname matching is a heuristic, not hardware attestation. A private/randomized MAC cannot reliably be associated with a vendor, and a network adapter vendor (e.g. Intel) is not necessarily the computer manufacturer.
+Discovery, the neighbor cache, the access control chooser and CSV exports show the estimated device make, model, type, MAC assignment vendor and identification confidence. Hostname matching is a heuristic, not hardware attestation. A private/randomized MAC cannot reliably be associated with a vendor, and a network adapter vendor (e.g. Intel) is not necessarily the computer manufacturer. Xiaomi and Zyxel MAC matches are explicitly marked possible, not verified makes. The application does not infer an exact phone model from a vendor prefix.
+
+Verified labels are stored locally in `%LOCALAPPDATA%\AirtelRouterConsole\device-labels.json`, keyed by normalized MAC (not IP). They are displayed in the desktop list, family chooser and desktop CSV export. Use **Forget label** to remove a saved identity; it does not change family rules. If the private Wi-Fi MAC changes, verify the new address and save a new label. Demo labels never persist. Corrupt label files are protected against overwrite.
 
 Option 11 downloads the public IEEE MA-L, MA-M and MA-S CSV files into the local `vendor-data/` directory; the download is optional and limited to one attempt in 24 hours. No device MAC addresses are uploaded. You can also download CSVs from the [IEEE public listings](https://standards.ieee.org/products-programs/regauth/) and import `oui.csv`, `mam.csv` and `oui36.csv` individually. The local files persist across launches, and lookups prefer the longest registered prefix. A small starter set and hostname rules work without downloads; broader coverage requires the full IEEE files.
 
@@ -72,7 +75,10 @@ This is an assisted workflow, not an authenticated router API integration. The c
   changes are performed. Only use on networks you own or administer.
 
 ## Build validation
-dotnet build completed without errors or warnings.
-Offline self-test: dotnet run --project RouterConsole.csproj -- --self-test
+Offline self-tests:
+- `dotnet run --project RouterConsole.csproj -- --self-test`
+- `dotnet run --project Desktop/RouterDesktop.csproj -- --self-test`
+
+Build both projects using the .NET 8 SDK on Windows. The v1.5 changes require verification on a Windows desktop.
 Live device discovery must be verified on your actual network.
 

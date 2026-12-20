@@ -33,6 +33,8 @@ sealed class FamilySafetyPanel : UserControl
 {
     readonly bool demo;
     readonly Func<List<Device>> devices;
+    readonly Func<Device,DeviceDisplay> describe;
+    readonly Action<IWin32Window,Device> verifyIdentity;
     readonly Action<string> openUrl;
     readonly Action openRouter;
     readonly Func<bool,string,Task> access;
@@ -47,9 +49,9 @@ sealed class FamilySafetyPanel : UserControl
     Guid? selected;
     bool loading, readFailed;
 
-    public FamilySafetyPanel(bool demo, Func<List<Device>> devices, Action<string> openUrl, Action openRouter, Func<bool,string,Task> access)
+    public FamilySafetyPanel(bool demo, Func<List<Device>> devices, Func<Device,DeviceDisplay> describe, Action<IWin32Window,Device> verifyIdentity, Action<string> openUrl, Action openRouter, Func<bool,string,Task> access)
     {
-        this.demo=demo; this.devices=devices; this.openUrl=openUrl; this.openRouter=openRouter; this.access=access;
+        this.demo=demo; this.devices=devices; this.describe=describe; this.verifyIdentity=verifyIdentity; this.openUrl=openUrl; this.openRouter=openRouter; this.access=access;
         Dock=DockStyle.Fill; Font=new Font("Segoe UI",10F); BackColor=Color.White;
         platform.Items.AddRange(new object[]{"Android", "iPad / iPhone", "Other / not confirmed"});
         var layout=new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=2, RowCount=1 };
@@ -116,10 +118,75 @@ sealed class FamilySafetyPanel : UserControl
     async Task RouterAction(bool deny) {if(demo){MessageBox.Show("Demo mode: no router actions.");return;}if(Draft() is not FamilyProfile p)return;if(p.Mac.Length==0){MessageBox.Show("Assign and verify the device MAC first.");return;}await access(deny,p.Mac);}
     void AssignDevice()
     {
-        var choices=devices().Where(d=>Program.NormalizeDeviceMac(d.MAC)!=null).ToList();if(choices.Count==0){MessageBox.Show("Discover devices first in the Devices tab to assign a MAC.");return;}
-        using var dialog=new Form {Text="Choose and verify a device",StartPosition=FormStartPosition.CenterParent,Size=new Size(650,350),MinimizeBox=false,MaximizeBox=false};
-        var items=new ListBox {Dock=DockStyle.Fill,IntegralHeight=false};foreach(var d in choices)items.Items.Add($"{d.Name} | {d.IP} | {d.MAC}");
-        var ok=new Button { Text="Assign selected device",Dock=DockStyle.Bottom,Height=40,DialogResult=DialogResult.OK };dialog.Controls.Add(items);dialog.Controls.Add(ok);
-        if(dialog.ShowDialog(this)==DialogResult.OK&&items.SelectedIndex>=0){var d=choices[items.SelectedIndex];mac.Text=d.MAC;if(!string.IsNullOrWhiteSpace(d.Name))deviceName.Text=d.Name;status.Text="MAC assigned to draft. Verify it in the router before applying rules.";}
+        var choices=devices().Where(d=>Program.NormalizeDeviceMac(d.MAC)!=null).ToList();
+        if(choices.Count==0){MessageBox.Show("Discover devices first in the Devices tab to assign a MAC.");return;}
+        using var dialog=new Form {Text="Choose and verify a device",StartPosition=FormStartPosition.CenterParent,
+            ClientSize=new Size(1180,480), MinimumSize=new Size(850,360), MinimizeBox=false,
+            Font=new Font("Segoe UI",10F),AutoScaleMode=AutoScaleMode.Dpi};
+        var layout=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=1,RowCount=4,Padding=new Padding(12)};
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute,48));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute,56));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute,48));
+        dialog.Controls.Add(layout);
+        layout.Controls.Add(new Label {Text="Select a device. Detected makes and models are estimates; verify the Wi-Fi MAC on the actual device or router before assigning controls.",Dock=DockStyle.Fill,ForeColor=Color.DimGray},0,0);
+        var items=new DataGridView {Dock=DockStyle.Fill,ReadOnly=true,MultiSelect=false,AllowUserToAddRows=false,
+            AllowUserToDeleteRows=false,AllowUserToResizeRows=false,RowHeadersVisible=false,
+            SelectionMode=DataGridViewSelectionMode.FullRowSelect,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.None,
+            BackgroundColor=Color.White,ColumnHeadersHeight=36};
+        items.RowTemplate.Height=32;
+        foreach(var (heading,width) in new[]{("Device name",170),("Make / manufacturer",175),("Model",150),("Type",100),
+            ("IP address",120),("MAC address",155),("MAC vendor",190),("Confidence",245)})
+        {
+            var col=items.Columns.Add(heading,heading);
+            items.Columns[col].Width=width; items.Columns[col].SortMode=DataGridViewColumnSortMode.Automatic;
+        }
+        layout.Controls.Add(items,0,1);
+        var details=new Label {Dock=DockStyle.Fill,ForeColor=Color.FromArgb(23,37,56),TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true};
+        layout.Controls.Add(details,0,2);
+        var assign=new Button {Text="Assign selected device",AutoSize=true,Enabled=false};
+        var verify=new Button {Text="Verify name & make",AutoSize=true,Enabled=false};
+        var cancel=new Button {Text="Cancel",AutoSize=true,DialogResult=DialogResult.Cancel};
+        layout.Controls.Add(Bar(verify,assign,cancel),0,3);
+        Device? Pick()=>items.SelectedRows.Count>0?items.SelectedRows[0].Tag as Device:null;
+        void ShowSelection()
+        {
+            var d=Pick(); assign.Enabled=verify.Enabled=d!=null;
+            if(d==null){details.Text="Select a device";return;}
+            var id=describe(d);
+            details.Text=$"{id.Name} | {id.Make} | {id.Model} | {id.Type}\r\n{id.MacVendor} | {id.Confidence}";
+        }
+        void Populate(string? selectedMac=null)
+        {
+            items.Rows.Clear();
+            foreach(var d in choices)
+            {
+                var id=describe(d);
+                int row=items.Rows.Add(id.Name,id.Make,id.Model,id.Type,d.IP,d.MAC,id.MacVendor,id.Confidence);
+                items.Rows[row].Tag=d;
+            }
+            if(selectedMac!=null)
+            {
+                foreach(DataGridViewRow row in items.Rows)
+                    if(row.Tag is Device d && Program.NormalizeDeviceMac(d.MAC)==selectedMac)
+                    { items.CurrentCell=row.Cells[0]; row.Selected=true; break; }
+            }
+            ShowSelection();
+        }
+        Device? chosen=null;
+        items.SelectionChanged+=(_,_)=>ShowSelection();
+        verify.Click+=(_,_)=>{if(Pick() is Device d){verifyIdentity(dialog,d);Populate(Program.NormalizeDeviceMac(d.MAC));}};
+        assign.Click+=(_,_)=>{if(Pick() is Device d){chosen=d;dialog.DialogResult=DialogResult.OK;}};
+        dialog.CancelButton=cancel;
+        Populate();
+        if(dialog.ShowDialog(this)==DialogResult.OK&&chosen is Device selectedDevice)
+        {
+            var id=describe(selectedDevice);
+            mac.Text=Program.NormalizeDeviceMac(selectedDevice.MAC)??selectedDevice.MAC;
+            if(id.Name!="Unknown device") deviceName.Text=id.Name;
+            else if(id.Make!="Unknown") deviceName.Text=id.Model=="Unknown"?id.Make:id.Make+" "+id.Model;
+            else deviceName.Clear();
+            status.Text="MAC assigned to draft. Verify it in the router before applying rules.";
+        }
     }
 }

@@ -11,7 +11,8 @@ sealed class VendorRegistry
     {
         ["900917"] = "Far-sighted mobile",
         ["D4A365"] = "Xiaomi Communications Co Ltd",
-        ["78AF08"] = "Intel Corporate"
+        ["78AF08"] = "Intel Corporate",
+        ["143375"] = "Zyxel Communications Corporation"
     };
     static readonly (string File, string Url)[] Sources =
     {
@@ -120,8 +121,8 @@ sealed class VendorRegistry
         var key = Regex.Replace(name,"[^a-z0-9]","");
         // Hostnames are self-reported or user-editable; even exact names are likely, not proof.
         if (key == "pococ71") return new("POCO / Xiaomi","C71","Smartphone",vendor,"Likely (hostname)");
-        if (key == "v2414") return new("Vivo","Y18i (V2414)","Smartphone",vendor,"Likely (model code)");
-        if (key == "v2310") return new("Vivo","V2310","Smartphone",vendor,"Likely (model code)");
+        if (key is "v2414" or "vivov2414") return new("Vivo","Y18i (V2414)","Smartphone",vendor,"Likely (model code)");
+        if (key is "v2310" or "vivov2310") return new("Vivo","V2310","Smartphone",vendor,"Likely (model code)");
         if (key.Contains("x1carbon")) return new("Lenovo","ThinkPad X1 Carbon","Laptop",vendor,"Likely (hostname)");
         if (key.StartsWith("iphone")) return new("Apple","Unknown","Smartphone",vendor,"Likely (hostname)");
         if (key.StartsWith("ipad")) return new("Apple","Unknown","Tablet",vendor,"Likely (hostname)");
@@ -130,6 +131,10 @@ sealed class VendorRegistry
         if (key.StartsWith("vivo")) return new("Vivo","Unknown","Unknown",vendor,"Likely (hostname)");
         if (key.StartsWith("samsung") || key.StartsWith("galaxy")) return new("Samsung","Unknown","Unknown",vendor,"Likely (hostname)");
         if (key.StartsWith("thinkpad") || key.StartsWith("lenovo")) return new("Lenovo","Unknown","Unknown",vendor,"Likely (hostname)");
+        if (vendor.Contains("Xiaomi", StringComparison.OrdinalIgnoreCase))
+            return new("Xiaomi / POCO (possible)","Unknown","Unknown",vendor,"MAC assignment only; model unconfirmed");
+        if (vendor.Contains("Zyxel", StringComparison.OrdinalIgnoreCase))
+            return new("Zyxel (possible)","Unknown","Unknown",vendor,"MAC assignment only; device unconfirmed");
         var vendorKnown = vendor is not ("Unavailable" or "Not a unicast MAC" or "Private/randomized or local MAC" or "Registry suballocation; update registry" or "Unknown (registry no match)");
         return new("Unknown","Unknown","Unknown",vendor,vendorKnown ? "MAC vendor only; device make not confirmed" : "Unidentified");
     }
@@ -141,5 +146,6 @@ sealed class VendorRegistry
         if (r.Import(new StringReader(fixture)) != 3 || r.Lookup("00:11:22:33:44:55") != "Small, Inc." || r.Lookup("00:11:22:3F:00:00") != "Medium Company" || r.Lookup("00:11:22:AA:00:00") != "Base Company") throw new Exception("IEEE longest-prefix lookup");
         if (!r.Lookup("02:11:22:33:44:55").Contains("Private") || r.Lookup("not a MAC") != "Unavailable") throw new Exception("Private/invalid MAC handling");
         if (r.Identify("V2414","02:AA:BB:CC:DD:EE").Make != "Vivo" || r.Identify("X1Carbon","78:AF:08:00:00:01").Make != "Lenovo" || r.Identify("X1Carbon","78:AF:08:00:00:01").MacVendor != "Intel Corporate" || r.Identify("unknown", "78:AF:08:00:00:01").Make != "Unknown") throw new Exception("Device identification");
+        if (r.Identify("", "D4:A3:65:00:00:01").Make != "Xiaomi / POCO (possible)" || r.Identify("", "14:33:75:00:00:01").Make != "Zyxel (possible)" || r.Identify("", "C6:00:00:00:00:01").Make != "Unknown") throw new Exception("MAC estimates and privacy");
     }
 }
