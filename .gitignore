@@ -3,6 +3,7 @@ obj/
 app/
 .vs/
 .dotnet/
+vendor-data/
 *.user
 RouterDevices-*.csv
 .env
