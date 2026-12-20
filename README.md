@@ -12,11 +12,21 @@ Windows, .NET 8, C#. Install the Microsoft .NET 8 SDK, then double-click START.c
 7. Open the router administration page
 8. View local adapter byte counters
 9. Select a different network adapter (if available)
+10. Device access control (guided block/unblock)
 
 Connect your Windows PC to your own Airtel Xstream network using Wi-Fi or Ethernet.
 Use menu 2 and confirm the scan. Menu 6 saves a CSV in the working folder. Do not publish exports containing network device details.
 Menu 7 opens the detected router gateway. Sign in using your authorized
 credentials yourself; the program does not collect, save or guess passwords.
+
+## Device access control (v1.1)
+
+1. Run discovery (option 2), then select option 10. Alternatively enter a MAC address verified in the router's live Network Map; this also supports an offline device you want to unblock.
+2. Choose block or unblock, select the target, and type the requested confirmation word. Own-adapter and detected-gateway MACs, multicast and invalid addresses are rejected.
+3. Open the router in your browser and authenticate yourself. On Airtel/Zyxel AOT5221ZY firmware R_2.29, **Security > Filter** and **Security > Parental Control** were observed. The exact rule types were not verified. Only proceed if the interface exposes a device-specific deny rule.
+4. To block, add the exact MAC to a deny/block rule; to unblock, remove or disable only its existing deny rule. Review the exact target before applying. Verify the result in the router afterward.
+
+This is an assisted workflow, not an authenticated router API integration. The console does not apply rules, store passwords, or claim a device was blocked. Do not change an entire allow list, firewall, or Wi-Fi configuration. Random/private MACs can change; verify the target before each operation.
 
 ## Important limitations
 - This is local network discovery, not a router-authenticated client list.
@@ -24,9 +34,7 @@ credentials yourself; the program does not collect, save or guess passwords.
   ARP entries can be stale, and device names can be unavailable.
 - IPv4 only. Networks larger than /22 are scanned only within the PC's /24.
 - Local adapter counters are not router-wide or per-device usage.
-- The exact Airtel hardware model and supported interface must be established
-  before implementing authenticated router commands, client blocking, WAN
-  statistics, Wi-Fi changes, QoS, DHCP leases or log collection.
+- AOT5221ZY access-control navigation is supported as a guide. A verified, supported authenticated API is still required for automated router commands, client blocking, WAN statistics, Wi-Fi changes, QoS, DHCP leases or log collection.
 - No packet capture, password attempts, remote control or router configuration
   changes are performed. Only use on networks you own or administer.
 
