@@ -12,10 +12,11 @@ class Program
 {
     static Lan? lan;
     static List<Device> devices = new();
+    static VendorRegistry vendors = new();
     static async Task Main(string[] args)
     {
         Console.Title = "Airtel Xstream - Router Console";
-        Console.WriteLine("AIRTEL XSTREAM | Local Network Console v1.1");
+        Console.WriteLine("AIRTEL XSTREAM | Local Network Console v1.2");
         Console.WriteLine("For networks you own or manage. No credentials are collected.");
         if (args.Contains("--self-test"))
         {
@@ -27,16 +28,19 @@ class Program
             if (CanTarget("02:AA:BB:CC:DD:EE", "02-AA-BB-CC-DD-EE", null)) throw new Exception("Self protection");
             if (CanTarget("02:AA:BB:CC:DD:EE", null, "02-AA-BB-CC-DD-EE")) throw new Exception("Gateway protection");
             if (!CanTarget("02:AA:BB:CC:DD:EE", "02-AA-BB-CC-DD-FF", null)) throw new Exception("Valid target");
+            VendorRegistry.SelfTest();
             Console.WriteLine("Self-test passed."); return;
         }
+        vendors = VendorRegistry.Load();
         while (true)
         {
-            Console.WriteLine("\n1. Network / router details\n2. Discover connected devices\n3. Show neighbor (ARP) cache\n4. Test router and internet\n5. Test a local device\n6. Export discovery to CSV\n7. Open Airtel router administration\n8. Adapter traffic counters\n9. Select network adapter\n10. Device access control (guided block / unblock)\n0. Exit");
+            Console.WriteLine("\n1. Network / router details\n2. Discover connected devices + identification\n3. Show neighbor (ARP) cache + identification\n4. Test router and internet\n5. Test a local device\n6. Export discovery to CSV\n7. Open Airtel router administration\n8. Adapter traffic counters\n9. Select network adapter\n10. Device access control (guided block / unblock)\n11. Download / import MAC vendor database\n12. Website activity availability (router logs)\n0. Exit");
             Console.Write("Select: ");
             string? choice = Console.ReadLine();
             if (choice is null or "0") return;
             try
             {
+                if (choice == "11") { await vendors.RefreshInteractive(); if (devices.Count > 0) Print(devices); continue; }
                 if (choice == "9") { lan = SelectLan(); devices.Clear(); continue; }
                 if (lan == null) lan = SelectLan();
                 if (lan == null) continue;
@@ -51,6 +55,7 @@ class Program
                     case "7": OpenRouter(lan); break;
                     case "8": Counters(lan); break;
                     case "10": await DeviceAccess(lan); break;
+                    case "12": WebsiteActivity(lan); break;
                     default: Console.WriteLine("Choose a menu number."); break;
                 }
             }
@@ -150,8 +155,14 @@ class Program
     static void Print(List<Device> list)
     {
         if(list.Count==0) { Console.WriteLine("No entries found."); return; }
-        Console.WriteLine($"{"IP",-16} {"MAC",-18} {"Latency",-10} {"Status",-35} Hostname");
-        foreach(var d in list) Console.WriteLine($"{d.IP,-16} {d.MAC,-18} {d.Latency,-10} {d.Status,-35} {d.Name}");
+        Console.WriteLine($"Device identification (local registry: {vendors.Count:N0} assignments; option 11 updates it)");
+        foreach(var d in list)
+        {
+            var id = vendors.Identify(d.Name,d.MAC);
+            Console.WriteLine($"\n{d.IP,-16} {d.MAC,-18} {d.Name}  |  {d.Status} {d.Latency}");
+            Console.WriteLine($"  Make: {id.Make} | Model: {id.Model} | Type: {id.Type}");
+            Console.WriteLine($"  MAC vendor: {id.MacVendor} | Confidence: {id.Confidence}");
+        }
         Console.WriteLine($"{list.Count} entries (not necessarily all online).");
     }
     static async Task Diagnostics(Lan l)
@@ -172,7 +183,10 @@ class Program
         if(devices.Count==0) { Console.WriteLine("Run discovery first."); return; }
         static string Q(string value) { if(value.Length>0 && "=+-@\t\r".Contains(value[0])) value="'"+value; return "\""+value.Replace("\"","\"\"")+"\""; }
         var path=Path.Combine(Environment.CurrentDirectory,$"RouterDevices-{DateTime.Now:yyyyMMdd-HHmmss}.csv");
-        File.WriteAllLines(path,new[]{"IP,MAC,Hostname,Status,Latency"}.Concat(devices.Select(d=>string.Join(",",new[]{d.IP,d.MAC,d.Name,d.Status,d.Latency}.Select(Q)))),new UTF8Encoding(true));
+        File.WriteAllLines(path,new[]{"IP,MAC,Hostname,Status,Latency,Make,Model,DeviceType,MACVendor,IdentificationConfidence"}.Concat(devices.Select(d=>{
+            var id=vendors.Identify(d.Name,d.MAC);
+            return string.Join(",",new[]{d.IP,d.MAC,d.Name,d.Status,d.Latency,id.Make,id.Model,id.Type,id.MacVendor,id.Confidence}.Select(Q));
+        })),new UTF8Encoding(true));
         Console.WriteLine("Saved: "+path);
     }
     static void OpenRouter(Lan l)
@@ -187,6 +201,16 @@ class Program
     {
         var a=l.Nic.GetIPv4Statistics(); Console.WriteLine($"Adapter counters (this computer only):\nReceived: {a.BytesReceived:N0} bytes\nSent: {a.BytesSent:N0} bytes");
         Console.WriteLine("Router-wide/per-device bandwidth requires supported router telemetry; these are not router counters.");
+    }
+
+    static void WebsiteActivity(Lan l)
+    {
+        Console.WriteLine("\nWEBSITE ACTIVITY | Capability check");
+        Console.WriteLine("Live website viewing is not available in this console. The observed AOT5221ZY interface has System Monitor > Log and Traffic Status, but per-device domain logs have not been verified.");
+        Console.WriteLine("With the device users' knowledge and permission, check whether the authenticated router offers per-client DNS/domain logs with timestamps.");
+        Console.WriteLine("A DNS request does not prove that a person is viewing a site; it can come from a background app, prefetch or cache. HTTPS encrypts page paths and content, and encrypted DNS or VPNs may hide domains.");
+        Console.WriteLine("This console does not intercept traffic, bypass encryption, record browsing content or guess websites from IP addresses. WAN counters and NAT sessions are not a reliable website history.");
+        OpenRouter(l);
     }
 
     // A guided operation only: all writes stay in the authorized router UI.
@@ -220,7 +244,10 @@ class Program
         var candidates = devices.Where(d => IPAddress.TryParse(d.IP, out var ip) && IsLocal(l, ip) && !ip.Equals(l.Address) && !ip.Equals(l.Gateway) && CanTarget(d.MAC, ownMac, gatewayMac)).ToList();
         Console.WriteLine("Select only a device you own or are authorized to manage. Verify its MAC in the live router Network Map: discovery may be stale.");
         for (int i = 0; i < candidates.Count; i++)
-            Console.WriteLine($"{i + 1}. {candidates[i].Name} | {candidates[i].IP} | {NormalizeDeviceMac(candidates[i].MAC)}");
+        {
+            var id=vendors.Identify(candidates[i].Name,candidates[i].MAC);
+            Console.WriteLine($"{i + 1}. {candidates[i].Name} | {candidates[i].IP} | {NormalizeDeviceMac(candidates[i].MAC)} | {id.Make} / {id.Model} | MAC vendor: {id.MacVendor}");
+        }
         Console.Write("Number, M to enter a verified MAC manually, or Enter to cancel: ");
         var selection = Console.ReadLine();
         string? target;
