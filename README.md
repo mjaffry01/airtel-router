@@ -13,11 +13,23 @@ Windows, .NET 8, C#. Install the Microsoft .NET 8 SDK, then double-click START.c
 8. View local adapter byte counters
 9. Select a different network adapter (if available)
 10. Device access control (guided block/unblock)
+11. Download or import the local MAC vendor assignment database
+12. Website activity availability (router log capability check)
 
 Connect your Windows PC to your own Airtel Xstream network using Wi-Fi or Ethernet.
 Use menu 2 and confirm the scan. Menu 6 saves a CSV in the working folder. Do not publish exports containing network device details.
 Menu 7 opens the detected router gateway. Sign in using your authorized
 credentials yourself; the program does not collect, save or guess passwords.
+
+## Device identification (v1.2)
+
+Discovery, the neighbor cache, the access control chooser and CSV exports show the estimated device make, model, type, MAC assignment vendor and identification confidence. Hostname matching is a heuristic, not hardware attestation. A private/randomized MAC cannot reliably be associated with a vendor, and a network adapter vendor (e.g. Intel) is not necessarily the computer manufacturer.
+
+Option 11 downloads the public IEEE MA-L, MA-M and MA-S CSV files into the local `vendor-data/` directory; the download is optional and limited to one attempt in 24 hours. No device MAC addresses are uploaded. You can also download CSVs from the [IEEE public listings](https://standards.ieee.org/products-programs/regauth/) and import `oui.csv`, `mam.csv` and `oui36.csv` individually. The local files persist across launches, and lookups prefer the longest registered prefix. A small starter set and hostname rules work without downloads; broader coverage requires the full IEEE files.
+
+## Website activity limitation
+
+Option 12 explains the available router log/traffic monitor path and opens the administration page. It is not a live website monitor. The AOT5221ZY's per-client DNS/domain logging has not been verified. With device users' knowledge and permission, an administrator can inspect supported router logs. DNS queries indicate domain requests, not active viewing; HTTPS encrypts paths and content, and encrypted DNS/VPNs may hide domains. The application does not capture packets, intercept TLS, or infer visited websites from NAT sessions.
 
 ## Device access control (v1.1)
 
