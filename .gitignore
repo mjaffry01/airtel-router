@@ -2,6 +2,7 @@ bin/
 obj/
 app/
 .vs/
+.dotnet/
 *.user
 RouterDevices-*.csv
 .env
