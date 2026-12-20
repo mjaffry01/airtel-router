@@ -1,6 +1,17 @@
 # Airtel Router Console
 
-Windows, .NET 8, C#. Install the Microsoft .NET 8 SDK, then double-click START.cmd or run: dotnet run --project RouterConsole.csproj. The repository contains source code, not prebuilt executables.
+Windows, .NET 8, C#. Install the Microsoft .NET 8 SDK, then double-click **START.cmd** to open the Windows desktop dashboard. To use the original console, double-click **START-CONSOLE.cmd** or run `dotnet run --project RouterConsole.csproj`. The repository contains source code, not prebuilt executables.
+
+## Desktop dashboard (v1.3)
+
+- Select an active IPv4 network adapter, run local discovery or view cached neighbors. Cancel a running discovery with Stop.
+- Review the device name, likely make/model/type, MAC vendor, IP address, MAC, response status, latency and identification confidence in the device table. Select a row for more detail.
+- Export the list to CSV, or download the public IEEE CSV files in your browser and import them into the local registry.
+- Run gateway/internet/DNS diagnostics and inspect your computer's adapter counters.
+- Prepare block/unblock with the selected MAC, then manually verify and apply a supported deny rule in the authenticated router UI. The desktop dashboard makes no automatic router changes.
+- A dedicated router/website activity tab explains why live per-device website monitoring has not yet been verified.
+
+Run manually: `dotnet run --project Desktop/RouterDesktop.csproj`. To view synthetic sample data without scanning: `dotnet run --project Desktop/RouterDesktop.csproj -- --demo` (clearly labeled demo). Device information is not proof of ownership or active browsing.
 
 ## Menu
 1. Network / router details
